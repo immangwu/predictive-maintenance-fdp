@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>From Reconstruction Error to Remaining Useful Life — Interactive</title>
+<style>
+  :root{
+    --bg:#0f1623; --card:#172033; --card2:#1d2840; --line:#2c3a57;
+    --txt:#e7edf7; --muted:#9fb0cc; --blue:#4ea8ff; --teal:#34d6c4;
+    --orange:#ff9e57; --red:#ff6b6b; --green:#4ade80; --purple:#a78bfa;
+  }
+  *{box-sizing:border-box;font-family:'Segoe UI',system-ui,sans-serif}
+  body{margin:0;background:linear-gradient(160deg,#0f1623,#101a2e);color:var(--txt);padding:26px;max-width:1100px;margin:auto}
+  h1{font-size:25px;margin:0 0 4px}
+  .sub{color:var(--muted);margin:0 0 18px;font-size:14.5px}
+  .tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px}
+  .tab{background:var(--card2);border:1px solid var(--line);padding:9px 14px;border-radius:9px;
+    cursor:pointer;font-size:13px;transition:.15s;color:var(--muted)}
+  .tab:hover{border-color:var(--red)}
+  .tab.on{background:linear-gradient(90deg,var(--red),var(--orange));color:#10060a;font-weight:700;border:none}
+  .panel{display:none;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:22px;animation:fade .3s}
+  .panel.on{display:block}
+  @keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1}}
+  h2{margin:0 0 6px;font-size:18px;color:var(--orange)}
+  p{line-height:1.55;font-size:14px;color:#d7e1f1}
+  code{background:#0c1320;padding:2px 6px;border-radius:5px;color:var(--teal);font-size:13px}
+  .formula{background:#0c1320;border:1px solid var(--line);border-radius:10px;padding:14px 16px;
+    font-family:'Consolas',monospace;font-size:14px;color:var(--teal);margin:12px 0;line-height:1.7}
+  svg{width:100%;background:var(--card2);border-radius:12px;display:block;margin-top:12px}
+  .ctrl{display:flex;gap:18px;flex-wrap:wrap;align-items:center;margin:14px 0;
+    background:var(--card2);padding:14px;border-radius:12px}
+  .ctrl label{font-size:13px;color:var(--muted);display:flex;flex-direction:column;gap:5px}
+  input[type=range]{width:160px;accent-color:var(--orange)}
+  select{background:#0c1320;color:var(--txt);border:1px solid var(--line);padding:6px;border-radius:7px}
+  .val{color:var(--orange);font-weight:700;font-size:15px}
+  .note{font-size:12.5px;color:var(--muted);margin-top:8px}
+  .legend{fill:var(--muted);font-size:11px}
+  .metrics{display:flex;gap:12px;flex-wrap:wrap;margin-top:14px}
+  .metric{background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:10px 16px;flex:1;min-width:120px}
+  .metric .k{font-size:11.5px;color:var(--muted)}
+  .metric .v{font-size:19px;font-weight:700;margin-top:3px}
+  .flow{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:8px 0 4px;flex-wrap:wrap}
+  .fbox{background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;font-size:12.5px;text-align:center;flex:1}
+  .fbox b{color:var(--teal)}
+  .arr{color:var(--orange);font-size:18px}
+</style>
+</head>
+<body>
+  <h1>⏳ From Reconstruction Error → Remaining Useful Life</h1>
+  <p class="sub">How an abnormal patch's <b>reconstruction error</b> becomes a quantitative <b>RUL</b> estimate. Mirrors the exact pipeline in <code>pages/4_RUL_Analysis.py</code>.</p>
+
+  <div class="flow">
+    <div class="fbox">Patch <b>RE</b></div><span class="arr">→</span>
+    <div class="fbox">File RE<br>(mean)</div><span class="arr">→</span>
+    <div class="fbox"><b>Health Index</b></div><span class="arr">→</span>
+    <div class="fbox">Degradation<br>curve</div><span class="arr">→</span>
+    <div class="fbox">Fit &amp;<br>extrapolate</div><span class="arr">→</span>
+    <div class="fbox"><b>RUL</b></div>
+  </div>
+
+  <div class="tabs">
+    <div class="tab on" data-t="0">1 · RE → Health Index</div>
+    <div class="tab" data-t="1">2 · Degradation Timeline</div>
+    <div class="tab" data-t="2">3 · Fit &amp; Extrapolate → RUL</div>
+    <div class="tab" data-t="3">4 · RUL Curve &amp; Alarm</div>
+  </div>
+
+  <!-- ───────── PANEL 0 : RE → HI ───────── -->
+  <div class="panel on" id="p0">
+    <h2>Step 1 — Reconstruction error becomes a Health Index</h2>
+    <p>A normal file reconstructs well (RE ≈ baseline → HI ≈ 1). An abnormal file has fault harmonics the model never learned (RE ≫ baseline → HI ≈ 0). The mapping is a clipped linear rescale between the training baseline and the worst observed error.</p>
+    <div class="formula">HI = 1 − (RE − RE_baseline) / (RE_max − RE_baseline)&nbsp;&nbsp;→ clipped to [0, 1]</div>
+    <div class="ctrl">
+      <label>This file's RE: <span class="val" id="reVal">0.060</span>
+        <input type="range" id="re" min="0" max="100" value="20">
+      </label>
+      <label>RE_baseline (train mean): <span class="val" id="baseVal">0.050</span>
+        <input type="range" id="base" min="1" max="40" value="50" disabled style="opacity:.4">
+      </label>
+    </div>
+    <svg id="svgHI" viewBox="0 0 700 240"></svg>
+    <div class="metrics">
+      <div class="metric"><div class="k">RE_baseline</div><div class="v" style="color:var(--blue)">0.050</div></div>
+      <div class="metric"><div class="k">RE_max (99th pct)</div><div class="v" style="color:var(--red)">0.250</div></div>
+      <div class="metric"><div class="k">Health Index</div><div class="v" id="hiOut" style="color:var(--green)">1.00</div></div>
+      <div class="metric"><div class="k">Verdict</div><div class="v" id="hiVerdict" style="color:var(--green)">Healthy</div></div>
+    </div>
+  </div>
+
+  <!-- ───────── PANEL 1 : timeline ───────── -->
+  <div class="panel" id="p1">
+    <h2>Step 2 — Order files into a degradation trajectory</h2>
+    <p>MIMII is a snapshot (healthy and faulty recorded separately), so we build a synthetic timeline: <b>Phase 1</b> healthy files (HI≈1), then <b>Phase 2</b> blending in faults with rising frequency — a bearing that wears, pits, then spalls. The black line is the smoothed Health Index.</p>
+    <div class="ctrl">
+      <label>Normal phase (% of timeline): <span class="val" id="npVal">60</span>
+        <input type="range" id="np" min="30" max="80" value="60" step="5">
+      </label>
+      <label>Smoothing window: <span class="val" id="swVal">5</span>
+        <input type="range" id="sw" min="1" max="20" value="5">
+      </label>
+      <label>Failure threshold HI_fail: <span class="val" id="hfVal">0.20</span>
+        <input type="range" id="hf" min="5" max="50" value="20" step="5">
+      </label>
+    </div>
+    <svg id="svgTL" viewBox="0 0 700 270"></svg>
+    <p class="note" id="tlNote"></p>
+  </div>
+
+  <!-- ───────── PANEL 2 : fit ───────── -->
+  <div class="panel" id="p2">
+    <h2>Step 3 — Fit a model and extrapolate to failure</h2>
+    <p>In the degradation zone we fit a model to the last <i>W</i> points (the prognostic horizon) and extend it forward until it crosses <code>HI_fail</code>. The crossing time is the predicted failure; <code>RUL = t_fail − t_now</code>.</p>
+    <div class="formula">Linear: HI(t) = a·t + b&nbsp;&nbsp;&nbsp;|&nbsp;&nbsp;&nbsp;Exponential: HI(t) = a·e^(−b·t) + c</div>
+    <div class="ctrl">
+      <label>Model
+        <select id="model">
+          <option value="lin">Linear (constant wear)</option>
+          <option value="exp">Exponential (accelerating wear)</option>
+        </select>
+      </label>
+      <label>Prognostic horizon W: <span class="val" id="phVal">30</span>
+        <input type="range" id="ph" min="5" max="50" value="30" step="5">
+      </label>
+      <label>Failure threshold HI_fail: <span class="val" id="hf2Val">0.20</span>
+        <input type="range" id="hf2" min="5" max="50" value="20" step="5">
+      </label>
+    </div>
+    <svg id="svgFit" viewBox="0 0 700 260"></svg>
+    <div class="metrics">
+      <div class="metric"><div class="k">Current time t_now</div><div class="v" id="tnow" style="color:var(--purple)">—</div></div>
+      <div class="metric"><div class="k">Predicted failure t_fail</div><div class="v" id="tfail" style="color:var(--red)">—</div></div>
+      <div class="metric"><div class="k">Estimated RUL</div><div class="v" id="rulOut" style="color:var(--orange)">—</div></div>
+    </div>
+  </div>
+
+  <!-- ───────── PANEL 3 : RUL curve ───────── -->
+  <div class="panel" id="p3">
+    <h2>Step 4 — RUL curve & maintenance alarm</h2>
+    <p>Sliding the fit forward at every step gives a falling RUL curve. When RUL drops below the <b>maintenance lead time</b>, the system raises a work order — turning "something is wrong" into "you have N steps left".</p>
+    <div class="ctrl">
+      <label>Maintenance lead time: <span class="val" id="leadVal">5</span>
+        <input type="range" id="lead" min="2" max="20" value="5">
+      </label>
+      <label>Failure threshold HI_fail: <span class="val" id="hf3Val">0.20</span>
+        <input type="range" id="hf3" min="5" max="50" value="20" step="5">
+      </label>
+    </div>
+    <svg id="svgRUL" viewBox="0 0 700 250"></svg>
+    <div class="metrics">
+      <div class="metric"><div class="k">Alarm step</div><div class="v" id="alarmStep" style="color:var(--orange)">—</div></div>
+      <div class="metric"><div class="k">Lead time before failure</div><div class="v" id="leadOut" style="color:var(--teal)">—</div></div>
+      <div class="metric"><div class="k">Status</div><div class="v" id="statusOut" style="color:var(--green)">Monitoring</div></div>
+    </div>
+  </div>
+
+<script>
+const RE_BASE=0.05, RE_MAX=0.25;
+// ───────── tabs ─────────
+const tabs=[...document.querySelectorAll('.tab')];
+tabs.forEach(t=>t.onclick=()=>{
+  tabs.forEach(x=>x.classList.remove('on'));t.classList.add('on');
+  document.querySelectorAll('.panel').forEach((p,i)=>p.classList.toggle('on',i==+t.dataset.t));
+});
+
+// ───────── shared: build a synthetic HI timeline ─────────
+function rng(seed){return ()=>{seed=(seed*9301+49297)%233280;return seed/233280;}}
+function buildTimeline(normalPct,smoothWin){
+  const N=120, r=rng(7);
+  const nNorm=Math.round(N*normalPct/100), nDeg=N-nNorm;
+  const hi=[];
+  for(let i=0;i<nNorm;i++)hi.push(Math.min(1,0.97-0.0005*i+0.02*(r()-0.5)));
+  // degradation: interp 0.95 -> 0.5 -> 0.05 (accelerating)
+  const anchors=[[0,hi[nNorm-1]||0.95],[0.4,0.5],[1,0.05]];
+  for(let i=0;i<nDeg;i++){
+    const x=i/(nDeg-1);
+    let v;
+    if(x<0.4)v=anchors[0][1]+(anchors[1][1]-anchors[0][1])*(x/0.4);
+    else v=anchors[1][1]+(anchors[2][1]-anchors[1][1])*((x-0.4)/0.6);
+    hi.push(Math.max(0,Math.min(1,v+0.025*(r()-0.5))));
+  }
+  // smooth
+  const sm=hi.map((_,i)=>{
+    let s=0,c=0;
+    for(let j=Math.max(0,i-Math.floor(smoothWin/2));j<=Math.min(hi.length-1,i+Math.floor(smoothWin/2));j++){s+=hi[j];c++;}
+    return s/c;
+  });
+  return {raw:hi,smooth:sm,onset:nNorm,N};
+}
+
+// ───────── PANEL 0 : RE -> HI ─────────
+function drawHI(){
+  const re=+document.getElementById('re').value/100*0.30; // 0..0.30
+  document.getElementById('reVal').textContent=re.toFixed(3);
+  const hi=Math.max(0,Math.min(1,1-(re-RE_BASE)/(RE_MAX-RE_BASE)));
+  document.getElementById('hiOut').textContent=hi.toFixed(2);
+  const verdict=hi>0.7?'Healthy':hi>0.4?'Degrading':'Failed';
+  const vcol=hi>0.7?'#4ade80':hi>0.4?'#ff9e57':'#ff6b6b';
+  const ve=document.getElementById('hiVerdict');ve.textContent=verdict;ve.style.color=vcol;
+  document.getElementById('hiOut').style.color=vcol;
+  // SVG: number line RE on top, HI bar below
+  const ox=50,W=600;
+  const reX=ox+re/0.30*W;
+  const baseX=ox+RE_BASE/0.30*W, maxX=ox+RE_MAX/0.30*W;
+  let g='';
+  g+=`<text x="${ox}" y="30" class="legend">Reconstruction Error axis</text>`;
+  g+=`<line x1="${ox}" y1="55" x2="${ox+W}" y2="55" stroke="#2c3a57" stroke-width="2"/>`;
+  g+=`<line x1="${baseX}" y1="45" x2="${baseX}" y2="65" stroke="#4ea8ff" stroke-width="2"/><text x="${baseX}" y="82" text-anchor="middle" class="legend" fill="#4ea8ff">RE_baseline</text>`;
+  g+=`<line x1="${maxX}" y1="45" x2="${maxX}" y2="65" stroke="#ff6b6b" stroke-width="2"/><text x="${maxX}" y="82" text-anchor="middle" class="legend" fill="#ff6b6b">RE_max</text>`;
+  g+=`<circle cx="${reX}" cy="55" r="8" fill="#ff9e57"/><text x="${reX}" y="40" text-anchor="middle" class="legend" fill="#ff9e57">RE=${re.toFixed(3)}</text>`;
+  // mapping arrow
+  g+=`<path d="M ${reX} 70 L ${reX} 120" stroke="#a78bfa" stroke-dasharray="4 3" stroke-width="2"/>`;
+  // HI bar
+  const hiY=150, hiH=34;
+  g+=`<text x="${ox}" y="${hiY-8}" class="legend">Health Index (0 = failed, 1 = perfect)</text>`;
+  g+=`<rect x="${ox}" y="${hiY}" width="${W}" height="${hiH}" rx="6" fill="#0c1320"/>`;
+  // gradient fill segments
+  const grad=`<defs><linearGradient id="hg" x1="0" x2="1"><stop offset="0" stop-color="#ff6b6b"/><stop offset="0.5" stop-color="#ff9e57"/><stop offset="1" stop-color="#4ade80"/></linearGradient></defs>`;
+  g+=`<rect x="${ox}" y="${hiY}" width="${hi*W}" height="${hiH}" rx="6" fill="url(#hg)" opacity="0.85"/>`;
+  g+=`<line x1="${ox+hi*W}" y1="${hiY-6}" x2="${ox+hi*W}" y2="${hiY+hiH+6}" stroke="#fff" stroke-width="2"/>`;
+  g+=`<text x="${ox+hi*W}" y="${hiY+hiH+24}" text-anchor="middle" fill="#fff" font-size="14" font-weight="700">HI = ${hi.toFixed(2)}</text>`;
+  document.getElementById('svgHI').innerHTML=grad+g;
+}
+document.getElementById('re').oninput=drawHI;
+
+// ───────── PANEL 1 : timeline ─────────
+function drawTL(){
+  const np=+document.getElementById('np').value, sw=+document.getElementById('sw').value;
+  const hf=+document.getElementById('hf').value/100;
+  document.getElementById('npVal').textContent=np;
+  document.getElementById('swVal').textContent=sw;
+  document.getElementById('hfVal').textContent=hf.toFixed(2);
+  const tl=buildTimeline(np,sw);
+  const ox=50,oy=210,W=620,ph=170;
+  const sx=W/(tl.N-1);
+  let g='';
+  // phase shading
+  g+=`<rect x="${ox}" y="30" width="${tl.onset*sx}" height="${oy-30}" fill="#10B981" opacity="0.07"/>`;
+  g+=`<rect x="${ox+tl.onset*sx}" y="30" width="${(tl.N-tl.onset)*sx}" height="${oy-30}" fill="#EF4444" opacity="0.07"/>`;
+  // raw scatter
+  tl.raw.forEach((v,i)=>{const c=i<tl.onset?'#4ea8ff':'#ff6b6b';
+    g+=`<circle cx="${ox+i*sx}" cy="${oy-v*ph}" r="2" fill="${c}" opacity="0.4"/>`;});
+  // smooth line
+  let d='';tl.smooth.forEach((v,i)=>{d+=(d?'L':'M')+(ox+i*sx)+' '+(oy-v*ph)+' ';});
+  g+=`<path d="${d}" stroke="#e7edf7" stroke-width="2.5" fill="none"/>`;
+  // fail threshold
+  g+=`<line x1="${ox}" y1="${oy-hf*ph}" x2="${ox+W}" y2="${oy-hf*ph}" stroke="#DC2626" stroke-dasharray="6 4" stroke-width="1.8"/>`;
+  g+=`<text x="${ox+W}" y="${oy-hf*ph-5}" text-anchor="end" class="legend" fill="#ff6b6b">HI_fail=${hf.toFixed(2)}</text>`;
+  // onset line
+  g+=`<line x1="${ox+tl.onset*sx}" y1="30" x2="${ox+tl.onset*sx}" y2="${oy}" stroke="#F97316" stroke-dasharray="3 3"/>`;
+  g+=`<text x="${ox+tl.onset*sx}" y="25" text-anchor="middle" class="legend" fill="#ff9e57">degradation onset</text>`;
+  // failure crossing
+  let fail=tl.smooth.findIndex(v=>v<=hf);
+  if(fail>=0){g+=`<line x1="${ox+fail*sx}" y1="30" x2="${ox+fail*sx}" y2="${oy}" stroke="#DC2626" stroke-dasharray="2 2"/>`;
+    g+=`<circle cx="${ox+fail*sx}" cy="${oy-hf*ph}" r="5" fill="#ff6b6b"/>`;}
+  // axes
+  g+=`<line x1="${ox}" y1="${oy}" x2="${ox+W}" y2="${oy}" stroke="#2c3a57"/>`;
+  g+=`<line x1="${ox}" y1="30" x2="${ox}" y2="${oy}" stroke="#2c3a57"/>`;
+  g+=`<text x="${ox+W/2}" y="${oy+30}" text-anchor="middle" class="legend">File (time step)</text>`;
+  g+=`<text x="16" y="120" text-anchor="middle" class="legend" transform="rotate(-90 16 120)">Health Index</text>`;
+  document.getElementById('svgTL').innerHTML=g;
+  document.getElementById('tlNote').innerHTML= fail>=0
+    ? `🔴 HI crosses the failure threshold at <b>step ${fail}</b> — ${fail-tl.onset} steps after degradation onset.`
+    : `🟢 HI never reaches the failure threshold in this timeline — lower HI_fail or shorten the normal phase.`;
+}
+['np','sw','hf'].forEach(id=>document.getElementById(id).oninput=drawTL);
+
+// ───────── PANEL 2 : fit & extrapolate ─────────
+function polyfit1(xs,ys){
+  const n=xs.length;let sx=0,sy=0,sxx=0,sxy=0;
+  for(let i=0;i<n;i++){sx+=xs[i];sy+=ys[i];sxx+=xs[i]*xs[i];sxy+=xs[i]*ys[i];}
+  const a=(n*sxy-sx*sy)/(n*sxx-sx*sx), b=(sy-a*sx)/n;return [a,b];
+}
+function drawFit(){
+  const model=document.getElementById('model').value;
+  const W_h=+document.getElementById('ph').value;
+  const hf=+document.getElementById('hf2').value/100;
+  document.getElementById('phVal').textContent=W_h;
+  document.getElementById('hf2Val').textContent=hf.toFixed(2);
+  const tl=buildTimeline(60,5);
+  const deg=tl.smooth.slice(tl.onset); // degradation zone HI
+  const dt=deg.map((_,i)=>i);
+  const tnow=dt[dt.length-1];
+  const wT=dt.slice(-W_h), wH=deg.slice(-W_h);
+  const ox=55,oy=210,W=600,ph=170;
+  const tMax=tnow*2.0;
+  const sx=W/tMax;
+  const Y=v=>oy-v*ph;
+  let g='';
+  // axes
+  g+=`<line x1="${ox}" y1="${oy}" x2="${ox+W}" y2="${oy}" stroke="#2c3a57"/>`;
+  g+=`<line x1="${ox}" y1="30" x2="${ox}" y2="${oy}" stroke="#2c3a57"/>`;
+  // observed
+  deg.forEach((v,i)=>g+=`<circle cx="${ox+i*sx}" cy="${Y(v)}" r="2.5" fill="#6B7280" opacity="0.5"/>`);
+  // fit window highlight
+  wT.forEach((t,i)=>g+=`<circle cx="${ox+t*sx}" cy="${Y(wH[i])}" r="3.5" fill="#4ea8ff"/>`);
+  // fit + extrapolate
+  let tFail=null;
+  if(model==='lin'){
+    const [a,b]=polyfit1(wT,wH);
+    let d='';for(let t=wT[0];t<=tMax;t+=1){const v=a*t+b;d+=(d?'L':'M')+(ox+t*sx)+' '+Y(Math.max(-0.1,v))+' ';}
+    g+=`<path d="${d}" stroke="#4ade80" stroke-width="2.5" fill="none" stroke-dasharray="6 4"/>`;
+    if(a<0)tFail=(hf-b)/a;
+    g+=`<text x="${ox+10}" y="50" class="legend" fill="#4ade80">Linear fit (slope ${a.toFixed(4)})</text>`;
+  }else{
+    // fit exponential via simple param guess on window: a*e^{-b t}+c
+    const c=Math.min(...wH)-0.02, a0=wH[0]-c;
+    // estimate b from endpoints
+    const ratio=(wH[wH.length-1]-c)/(a0||1e-3);
+    const b=ratio>0?-Math.log(Math.max(1e-3,ratio))/(wT[wT.length-1]-wT[0]||1):0.05;
+    let d='';for(let t=wT[0];t<=tMax;t+=1){const v=a0*Math.exp(-b*(t-wT[0]))+c;d+=(d?'L':'M')+(ox+t*sx)+' '+Y(Math.max(-0.1,v))+' ';}
+    g+=`<path d="${d}" stroke="#ff9e57" stroke-width="2.5" fill="none" stroke-dasharray="6 4"/>`;
+    // solve for HI=hf
+    if(a0>0){const inside=(hf-c)/a0; if(inside>0&&inside<1)tFail=wT[0]-Math.log(inside)/b;}
+    g+=`<text x="${ox+10}" y="50" class="legend" fill="#ff9e57">Exponential fit (accelerating)</text>`;
+  }
+  // HI_fail line
+  g+=`<line x1="${ox}" y1="${Y(hf)}" x2="${ox+W}" y2="${Y(hf)}" stroke="#DC2626" stroke-dasharray="6 4"/>`;
+  g+=`<text x="${ox+W}" y="${Y(hf)-5}" text-anchor="end" class="legend" fill="#ff6b6b">HI_fail=${hf.toFixed(2)}</text>`;
+  // now line
+  g+=`<line x1="${ox+tnow*sx}" y1="30" x2="${ox+tnow*sx}" y2="${oy}" stroke="#a78bfa" stroke-dasharray="2 3"/>`;
+  g+=`<text x="${ox+tnow*sx}" y="25" text-anchor="middle" class="legend" fill="#a78bfa">t_now</text>`;
+  let rul=null;
+  if(tFail!==null&&tFail>tnow&&tFail<tMax){
+    g+=`<line x1="${ox+tFail*sx}" y1="30" x2="${ox+tFail*sx}" y2="${oy}" stroke="#DC2626" stroke-dasharray="2 3"/>`;
+    g+=`<circle cx="${ox+tFail*sx}" cy="${Y(hf)}" r="6" fill="#ff6b6b"/>`;
+    g+=`<text x="${ox+tFail*sx}" y="25" text-anchor="middle" class="legend" fill="#ff6b6b">t_fail</text>`;
+    // RUL bracket
+    rul=tFail-tnow;
+    g+=`<line x1="${ox+tnow*sx}" y1="${oy+18}" x2="${ox+tFail*sx}" y2="${oy+18}" stroke="#ff9e57" stroke-width="2"/>`;
+    g+=`<text x="${ox+(tnow+tFail)/2*sx}" y="${oy+14}" text-anchor="middle" class="legend" fill="#ff9e57">RUL = ${rul.toFixed(1)}</text>`;
+  }
+  g+=`<text x="${ox+W/2}" y="${oy+38}" text-anchor="middle" class="legend">Steps since degradation onset</text>`;
+  document.getElementById('svgFit').innerHTML=g;
+  document.getElementById('tnow').textContent=tnow;
+  document.getElementById('tfail').textContent=tFail&&tFail>tnow?tFail.toFixed(1):'—';
+  document.getElementById('rulOut').textContent=rul!==null?rul.toFixed(1)+' steps':'no decay';
+}
+document.getElementById('model').onchange=drawFit;
+document.getElementById('ph').oninput=drawFit;
+document.getElementById('hf2').oninput=drawFit;
+
+// ───────── PANEL 3 : RUL curve & alarm ─────────
+function drawRULcurve(){
+  const lead=+document.getElementById('lead').value;
+  const hf=+document.getElementById('hf3').value/100;
+  document.getElementById('leadVal').textContent=lead;
+  document.getElementById('hf3Val').textContent=hf.toFixed(2);
+  const tl=buildTimeline(60,5);
+  const deg=tl.smooth.slice(tl.onset);
+  const dt=deg.map((_,i)=>i);
+  const win=8;
+  // true failure
+  let trueFail=deg.findIndex(v=>v<=hf); if(trueFail<0)trueFail=deg.length;
+  const rulT=[],rulV=[];
+  for(let i=win;i<deg.length;i++){
+    const xs=dt.slice(i-win,i),ys=deg.slice(i-win,i);
+    const [a,b]=polyfit1(xs,ys);
+    rulT.push(dt[i]);
+    if(a<0){const tf=(hf-b)/a; rulV.push(Math.max(0,tf-dt[i]));}else rulV.push(NaN);
+  }
+  const ox=55,oy=200,W=600,ph=150;
+  const tMax=deg.length;
+  const sx=W/tMax;
+  const rMax=Math.max(...rulV.filter(v=>!isNaN(v)),lead*2,1);
+  const Y=v=>oy-v/rMax*ph;
+  let g='';
+  g+=`<line x1="${ox}" y1="${oy}" x2="${ox+W}" y2="${oy}" stroke="#2c3a57"/>`;
+  g+=`<line x1="${ox}" y1="30" x2="${ox}" y2="${oy}" stroke="#2c3a57"/>`;
+  // RUL area + line
+  let d='',area='';
+  rulT.forEach((t,i)=>{if(!isNaN(rulV[i])){const x=ox+t*sx,y=Y(rulV[i]);d+=(d?'L':'M')+x+' '+y+' ';}});
+  if(d){g+=`<path d="${d}" stroke="#a78bfa" stroke-width="2.5" fill="none"/>`;}
+  // lead line
+  g+=`<line x1="${ox}" y1="${Y(lead)}" x2="${ox+W}" y2="${Y(lead)}" stroke="#F97316" stroke-dasharray="6 4" stroke-width="1.8"/>`;
+  g+=`<text x="${ox+W}" y="${Y(lead)-5}" text-anchor="end" class="legend" fill="#ff9e57">maintenance lead = ${lead}</text>`;
+  // alarm: first step RUL<=lead
+  let alarmIdx=rulV.findIndex(v=>!isNaN(v)&&v<=lead);
+  let alarmStep=alarmIdx>=0?rulT[alarmIdx]:null;
+  if(alarmStep!==null){
+    g+=`<line x1="${ox+alarmStep*sx}" y1="30" x2="${ox+alarmStep*sx}" y2="${oy}" stroke="#ff9e57" stroke-dasharray="2 3"/>`;
+    g+=`<circle cx="${ox+alarmStep*sx}" cy="${Y(rulV[alarmIdx])}" r="6" fill="#ff9e57"/>`;
+    g+=`<text x="${ox+alarmStep*sx}" y="25" text-anchor="middle" class="legend" fill="#ff9e57">⚠ ALARM</text>`;
+  }
+  // failure marker
+  if(trueFail<deg.length){g+=`<line x1="${ox+trueFail*sx}" y1="30" x2="${ox+trueFail*sx}" y2="${oy}" stroke="#DC2626" stroke-dasharray="2 3"/>`;
+    g+=`<text x="${ox+trueFail*sx}" y="25" text-anchor="middle" class="legend" fill="#ff6b6b">failure</text>`;}
+  g+=`<text x="${ox+W/2}" y="${oy+30}" text-anchor="middle" class="legend">Steps since degradation onset</text>`;
+  g+=`<text x="16" y="115" text-anchor="middle" class="legend" transform="rotate(-90 16 115)">RUL (steps remaining)</text>`;
+  document.getElementById('svgRUL').innerHTML=g;
+  document.getElementById('alarmStep').textContent=alarmStep!==null?'Step '+alarmStep:'—';
+  const leadActual=(alarmStep!==null&&trueFail<deg.length)?trueFail-alarmStep:null;
+  document.getElementById('leadOut').textContent=leadActual!==null?leadActual+' steps':'—';
+  const st=document.getElementById('statusOut');
+  if(alarmStep!==null){st.textContent='🔴 Work order raised';st.style.color='#ff6b6b';}
+  else{st.textContent='🟢 Monitoring';st.style.color='#4ade80';}
+}
+document.getElementById('lead').oninput=drawRULcurve;
+document.getElementById('hf3').oninput=drawRULcurve;
+
+// init
+drawHI();drawTL();drawFit();drawRULcurve();
+</script>
+</body>
+</html>

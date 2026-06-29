@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Inside the Dense Autoencoder — Interactive Walkthrough</title>
+<style>
+  :root{
+    --bg:#0f1623; --card:#172033; --card2:#1d2840; --line:#2c3a57;
+    --txt:#e7edf7; --muted:#9fb0cc; --blue:#4ea8ff; --teal:#34d6c4;
+    --orange:#ff9e57; --red:#ff6b6b; --green:#4ade80; --purple:#a78bfa;
+  }
+  *{box-sizing:border-box;font-family:'Segoe UI',system-ui,sans-serif}
+  body{margin:0;background:linear-gradient(160deg,#0f1623,#101a2e);color:var(--txt);padding:26px;max-width:1100px;margin:auto}
+  h1{font-size:25px;margin:0 0 4px}
+  .sub{color:var(--muted);margin:0 0 18px;font-size:14.5px}
+  .tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px}
+  .tab{background:var(--card2);border:1px solid var(--line);padding:9px 15px;border-radius:9px;
+    cursor:pointer;font-size:13.5px;transition:.15s;color:var(--muted)}
+  .tab:hover{border-color:var(--blue)}
+  .tab.on{background:linear-gradient(90deg,var(--purple),var(--blue));color:#0a0f1a;font-weight:700;border:none}
+  .panel{display:none;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:22px;animation:fade .3s}
+  .panel.on{display:block}
+  @keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1}}
+  h2{margin:0 0 6px;font-size:18px;color:var(--teal)}
+  p{line-height:1.55;font-size:14px;color:#d7e1f1}
+  code{background:#0c1320;padding:2px 6px;border-radius:5px;color:var(--orange);font-size:13px}
+  svg{width:100%;background:var(--card2);border-radius:12px;display:block;margin-top:12px}
+  .ctrl{display:flex;gap:16px;flex-wrap:wrap;align-items:center;margin:14px 0;
+    background:var(--card2);padding:14px;border-radius:12px}
+  .ctrl label{font-size:13px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+  input[type=range]{width:150px;accent-color:var(--purple)}
+  select{background:#0c1320;color:var(--txt);border:1px solid var(--line);padding:6px;border-radius:7px}
+  button{background:linear-gradient(90deg,var(--blue),var(--teal));color:#06121f;font-weight:700;
+    border:none;padding:10px 18px;border-radius:9px;cursor:pointer;font-size:14px}
+  button.ghost{background:var(--card2);color:var(--txt);border:1px solid var(--line);font-weight:500}
+  .val{color:var(--teal);font-weight:700;font-size:15px}
+  .note{font-size:12.5px;color:var(--muted);margin-top:8px}
+  .pill{display:inline-block;background:#2a1d4d;color:var(--purple);padding:3px 10px;border-radius:20px;font-size:12px;font-weight:600}
+  .legend{fill:var(--muted);font-size:11px}
+  table{border-collapse:collapse;margin-top:10px;font-size:13px;width:100%}
+  td,th{border:1px solid var(--line);padding:7px 10px;text-align:center}
+  th{background:var(--card2);color:var(--teal)}
+  .flowstep{stroke:var(--line);stroke-width:1}
+</style>
+</head>
+<body>
+  <h1>🧠 Inside the Dense Autoencoder</h1>
+  <p class="sub">An interactive, step-by-step look at what actually happens when your <code>MLPRegressor</code> learns healthy fan sound and flags faults. Mirrors the real pipeline in <code>pages/3_AI_Training.py</code>.</p>
+
+  <div class="tabs">
+    <div class="tab on" data-t="0">1 · Input</div>
+    <div class="tab" data-t="1">2 · Architecture</div>
+    <div class="tab" data-t="2">3 · ReLU</div>
+    <div class="tab" data-t="3">4 · Forward Pass</div>
+    <div class="tab" data-t="4">5 · Loss &amp; Training</div>
+    <div class="tab" data-t="5">6 · Anomaly Decision</div>
+  </div>
+
+  <!-- ───────────── PANEL 0 : INPUT ───────────── -->
+  <div class="panel on" id="p0">
+    <h2>Step 1 — The input is a flattened patch</h2>
+    <p>Each preprocessed patch is a <code>64 × 64</code> normalized mel-spectrogram. Before it enters the network it is <b>flattened</b> into one long vector of <code>4096</code> numbers (this is the <code>flatten()</code> call). The autoencoder never sees an "image" — just 4096 values between 0 and 1.</p>
+    <svg id="svgInput" viewBox="0 0 700 230"></svg>
+    <p class="note">Left: the 64×64 patch · Right: the same data as a 1-D vector of length 4096 — the actual network input dimension <code>input_dim = 4096</code>.</p>
+  </div>
+
+  <!-- ───────────── PANEL 1 : ARCHITECTURE ───────────── -->
+  <div class="panel" id="p1">
+    <h2>Step 2 — Encoder → Bottleneck → Decoder</h2>
+    <p>The network is <b>symmetric</b>: the encoder squeezes 4096 features down to a tiny <span class="pill">bottleneck</span>, and the decoder mirrors it back up to 4096. Change the controls — the layer sizes update using the <i>exact</i> formula from your training page.</p>
+    <div class="ctrl">
+      <label>Depth
+        <select id="depth">
+          <option value="2">Shallow — 2 hidden</option>
+          <option value="4" selected>Medium — 4 hidden (MIMII default)</option>
+          <option value="6">Deep — 6 hidden</option>
+        </select>
+      </label>
+      <label>Bottleneck size: <span class="val" id="bnVal">16</span>
+        <input type="range" id="bn" min="0" max="4" value="2">
+      </label>
+    </div>
+    <svg id="svgArch" viewBox="0 0 700 260"></svg>
+    <table id="archTable"></table>
+    <p class="note">🔴 = bottleneck (compressed code). Every <code>↓</code> arrow applies a weight matrix + ReLU. Total params shown are the connections the network must learn.</p>
+  </div>
+
+  <!-- ───────────── PANEL 2 : RELU ───────────── -->
+  <div class="panel" id="p2">
+    <h2>Step 3 — Why ReLU makes it non-linear</h2>
+    <p><code>ReLU(x) = max(0, x)</code>. It zeroes out negatives and passes positives unchanged. This single bend is what lets stacked layers learn <b>curved</b> boundaries. Without it, any number of layers collapses into one linear map — and the whole network would be no better than PCA.</p>
+    <div class="ctrl">
+      <label>Input x: <span class="val" id="reluVal">0.0</span>
+        <input type="range" id="reluX" min="-100" max="100" value="0">
+      </label>
+      <span class="note">Drag to see how a negative input is clipped to 0.</span>
+    </div>
+    <svg id="svgRelu" viewBox="0 0 700 240"></svg>
+  </div>
+
+  <!-- ───────────── PANEL 3 : FORWARD PASS ───────────── -->
+  <div class="panel" id="p3">
+    <h2>Step 4 — Forward pass: compress, then rebuild</h2>
+    <p>Watch one patch flow through. The encoder discards detail to fit through the bottleneck; the decoder reconstructs its best guess. For a <b>healthy</b> patch the output looks like the input. For a <b>fault</b> patch (harmonics the model never trained on) the reconstruction is visibly wrong.</p>
+    <div class="ctrl">
+      <button id="fwdHealthy">▶ Send a HEALTHY patch</button>
+      <button id="fwdFault" class="ghost">▶ Send a FAULT patch</button>
+    </div>
+    <svg id="svgFwd" viewBox="0 0 700 260"></svg>
+    <p class="note" id="fwdNote">Reconstruction error = mean squared difference between input and output, per pixel.</p>
+  </div>
+
+  <!-- ───────────── PANEL 4 : LOSS ───────────── -->
+  <div class="panel" id="p4">
+    <h2>Step 5 — Training minimizes MSE loss</h2>
+    <p>Training objective: <code>min Σ ‖x − decoder(encoder(x))‖²</code> over <b>normal-only</b> patches, optimized by Adam. Each epoch the weights update to reconstruct healthy sound a little better, so the loss curve falls and flattens at convergence.</p>
+    <div class="ctrl">
+      <label>Epochs: <span class="val" id="epVal">50</span>
+        <input type="range" id="ep" min="10" max="150" value="50" step="10">
+      </label>
+      <label>Learning rate
+        <select id="lr">
+          <option value="1">1e-3 (default)</option>
+          <option value="0.3">3e-4 (slow)</option>
+          <option value="3">3e-3 (fast/unstable)</option>
+        </select>
+      </label>
+      <button id="trainBtn">▶ Train</button>
+    </div>
+    <svg id="svgLoss" viewBox="0 0 700 240"></svg>
+    <p class="note" id="lossNote">A decreasing, flattening curve = learning then converging. Flat-from-start = LR too low or bottleneck too small.</p>
+  </div>
+
+  <!-- ───────────── PANEL 5 : ANOMALY ───────────── -->
+  <div class="panel" id="p5">
+    <h2>Step 6 — Reconstruction error → anomaly flag</h2>
+    <p>After training, every test patch gets a reconstruction error (MSE). Normal patches cluster <b>low</b>; faults sit <b>high</b>. The threshold is <code>mean(train RE) + 3 × std(train RE)</code> — anything above it is flagged. Drag the threshold to see the precision/recall trade-off, exactly like the slider on the training page.</p>
+    <div class="ctrl">
+      <label>Threshold (k·σ): <span class="val" id="kVal">3.0</span>
+        <input type="range" id="kSig" min="10" max="50" value="30">
+      </label>
+    </div>
+    <svg id="svgAnom" viewBox="0 0 700 250"></svg>
+    <table id="cmTable"></table>
+  </div>
+
+<script>
+// ───────── tab switching ─────────
+const tabs=[...document.querySelectorAll('.tab')];
+tabs.forEach(t=>t.onclick=()=>{
+  tabs.forEach(x=>x.classList.remove('on'));t.classList.add('on');
+  document.querySelectorAll('.panel').forEach((p,i)=>p.classList.toggle('on',i==+t.dataset.t));
+  if(t.dataset.t=='0')drawInput();
+});
+
+// ───────── PANEL 0 : input ─────────
+function drawInput(){
+  let g='';const n=12,cell=14,ox=20,oy=25;
+  for(let r=0;r<n;r++)for(let c=0;c<n;c++){
+    const v=Math.max(0,Math.sin(r*0.6)*Math.cos(c*0.4)+Math.random()*0.3);
+    const col=`rgb(${30+v*60},${60+v*150},${120+v*120})`;
+    g+=`<rect x="${ox+c*cell}" y="${oy+r*cell}" width="${cell-1}" height="${cell-1}" fill="${col}"/>`;
+  }
+  g+=`<text x="${ox+n*cell/2}" y="18" text-anchor="middle" class="legend">64 × 64 patch</text>`;
+  // flatten arrow
+  g+=`<path d="M ${ox+n*cell+15} 110 H ${ox+n*cell+70}" stroke="#a78bfa" stroke-width="2" marker-end="url(#ar)"/>`;
+  g+=`<text x="${ox+n*cell+42}" y="100" text-anchor="middle" class="legend">flatten()</text>`;
+  // vector
+  const vx=ox+n*cell+85;
+  for(let i=0;i<48;i++){
+    const v=Math.max(0,Math.sin(i*0.5)+Math.random()*0.3);
+    g+=`<rect x="${vx+i*11}" y="100" width="10" height="22" fill="rgb(${40+v*60},${80+v*140},${130+v*110})"/>`;
+  }
+  g+=`<text x="${vx+260}" y="92" text-anchor="middle" class="legend">vector length 4096</text>`;
+  g+=`<text x="${vx+260}" y="140" text-anchor="middle" class="legend">[0.12, 0.08, 0.91, … , 0.04]</text>`;
+  document.getElementById('svgInput').innerHTML=
+    `<defs><marker id="ar" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#a78bfa"/></marker></defs>`+g;
+}
+
+// ───────── PANEL 1 : architecture ─────────
+const bnOpts=[4,8,16,32,64];
+function hiddenSizes(depth,bn){
+  if(depth==2){const m=Math.max(bn*4,64);return [m,bn,m];}
+  if(depth==4){const m1=Math.max(bn*16,256),m2=Math.max(bn*4,64);return [m1,m2,bn,m2,m1];}
+  const m1=Math.max(bn*32,512),m2=Math.max(bn*8,128),m3=Math.max(bn*2,32);
+  return [m1,m2,m3,bn,m3,m2,m1];
+}
+function drawArch(){
+  const depth=+document.getElementById('depth').value;
+  const bn=bnOpts[+document.getElementById('bn').value];
+  document.getElementById('bnVal').textContent=bn;
+  const layers=[4096,...hiddenSizes(depth,bn),4096];
+  const W=700,H=260,pad=40,gap=(W-2*pad)/(layers.length-1);
+  const maxL=Math.max(...layers);
+  let g='';let params=0;
+  for(let i=0;i<layers.length-1;i++)params+=layers[i]*layers[i+1];
+  // connections
+  for(let i=0;i<layers.length-1;i++){
+    const x1=pad+i*gap,x2=pad+(i+1)*gap;
+    g+=`<line x1="${x1}" y1="130" x2="${x2}" y2="130" stroke="#2c3a57" stroke-width="${1+6*Math.min(layers[i],layers[i+1])/maxL}"/>`;
+  }
+  // nodes
+  layers.forEach((sz,i)=>{
+    const x=pad+i*gap;
+    const h=20+170*sz/maxL;
+    const isBn=(sz===bn && i>0 && i<layers.length-1 && sz===Math.min(...layers));
+    const isIO=(i===0||i===layers.length-1);
+    const col=isBn?'#ff6b6b':isIO?'#4ea8ff':'#34d6c4';
+    g+=`<rect x="${x-13}" y="${130-h/2}" width="26" height="${h}" rx="6" fill="${col}" opacity="${isBn?1:0.85}"/>`;
+    g+=`<text x="${x}" y="${130-h/2-6}" text-anchor="middle" class="legend">${sz}</text>`;
+    let lab=isIO?(i===0?'INPUT':'OUTPUT'):isBn?'🔴 code':(i<layers.length/2?'enc':'dec');
+    g+=`<text x="${x}" y="${130+h/2+16}" text-anchor="middle" class="legend">${lab}</text>`;
+  });
+  g+=`<text x="350" y="248" text-anchor="middle" class="legend">↓ each arrow = weight matrix + ReLU · learnable parameters ≈ ${params.toLocaleString()}</text>`;
+  document.getElementById('svgArch').innerHTML=g;
+  // table
+  let rows='<tr><th>Stage</th>'+layers.map((_,i)=>`<th>L${i}</th>`).join('')+'</tr>';
+  rows+='<tr><td>Units</td>'+layers.map(s=>`<td${s===bn&&s===Math.min(...layers)?' style="color:#ff6b6b;font-weight:700"':''}>${s}</td>`).join('')+'</tr>';
+  document.getElementById('archTable').innerHTML=rows;
+}
+document.getElementById('depth').onchange=drawArch;
+document.getElementById('bn').oninput=drawArch;
+
+// ───────── PANEL 2 : ReLU ─────────
+function drawRelu(){
+  const xv=+document.getElementById('reluX').value/100*3; // -3..3
+  document.getElementById('reluVal').textContent=xv.toFixed(2);
+  const W=700,H=240,ox=60,oy=200,sx=90,sy=55;
+  let g=`<line x1="${ox}" y1="${oy}" x2="660" y2="${oy}" stroke="#2c3a57"/>`;
+  g+=`<line x1="350" y1="20" x2="350" y2="220" stroke="#2c3a57"/>`;
+  g+=`<text x="650" y="${oy+18}" class="legend">x</text><text x="358" y="30" class="legend">ReLU(x)</text>`;
+  // curve
+  let d='';
+  for(let x=-3;x<=3;x+=0.05){const y=Math.max(0,x);d+=(d?'L':'M')+(350+x*sx)+' '+(oy-y*sy)+' ';}
+  g+=`<path d="${d}" stroke="#a78bfa" stroke-width="3" fill="none"/>`;
+  // point
+  const yv=Math.max(0,xv);
+  g+=`<line x1="${350+xv*sx}" y1="${oy}" x2="${350+xv*sx}" y2="${oy-yv*sy}" stroke="#ff9e57" stroke-dasharray="4 3"/>`;
+  g+=`<circle cx="${350+xv*sx}" cy="${oy-yv*sy}" r="6" fill="#ff9e57"/>`;
+  g+=`<text x="${350+xv*sx}" y="${oy-yv*sy-12}" text-anchor="middle" class="legend">(${xv.toFixed(2)}, ${yv.toFixed(2)})</text>`;
+  if(xv<0)g+=`<text x="200" y="60" text-anchor="middle" fill="#ff6b6b" font-size="13">negative → clipped to 0</text>`;
+  else g+=`<text x="500" y="60" text-anchor="middle" fill="#4ade80" font-size="13">positive → passes unchanged</text>`;
+  document.getElementById('svgRelu').innerHTML=g;
+}
+document.getElementById('reluX').oninput=drawRelu;
+
+// ───────── PANEL 3 : forward pass ─────────
+function patchData(fault){
+  const n=10,arr=[];
+  for(let r=0;r<n;r++){const row=[];for(let c=0;c<n;c++){
+    let v=Math.max(0,Math.sin(r*0.6)*Math.cos(c*0.4)+0.3);
+    if(fault)v=Math.max(0,v+ (Math.random()<0.25?0.8:0) ); // sharp harmonic spikes
+    row.push(Math.min(1,v));}arr.push(row);}
+  return arr;
+}
+function grid(data,ox,oy,cell,distort){
+  let g='';
+  data.forEach((row,r)=>row.forEach((v,c)=>{
+    let vv=distort?Math.min(1,Math.max(0,v*0.7+0.15)):v; // decoder smooths
+    g+=`<rect x="${ox+c*cell}" y="${oy+r*cell}" width="${cell-1}" height="${cell-1}" fill="rgb(${30+vv*60},${60+vv*150},${120+vv*110})"/>`;
+  }));
+  return g;
+}
+function drawFwd(fault){
+  const data=patchData(fault),cell=11,n=10;
+  // recon: healthy reproduces well; fault gets smoothed (spikes lost)
+  let recon=data.map(row=>row.map(v=>fault?Math.min(1,Math.max(0,0.45+0.1*Math.random())):Math.min(1,v*0.92+0.04)));
+  let err=0,cnt=0;
+  data.forEach((row,r)=>row.forEach((v,c)=>{err+=(v-recon[r][c])**2;cnt++;}));
+  err/=cnt;
+  let g='';
+  g+=grid(data,20,60,cell)+`<text x="${20+n*cell/2}" y="50" text-anchor="middle" class="legend">INPUT</text>`;
+  // encoder funnel
+  g+=`<path d="M 150 60 L 250 105 L 250 145 L 150 ${60+n*cell}" fill="#34d6c4" opacity="0.18"/>`;
+  g+=`<text x="200" y="200" text-anchor="middle" class="legend">encoder</text>`;
+  // bottleneck
+  for(let i=0;i<5;i++)g+=`<circle cx="270" cy="${95+i*15}" r="5" fill="#ff6b6b"/>`;
+  g+=`<text x="270" y="200" text-anchor="middle" class="legend">code</text>`;
+  // decoder funnel
+  g+=`<path d="M 290 105 L 290 145 L 400 60 L 400 ${60+n*cell}" fill="#4ea8ff" opacity="0.18"/>`;
+  g+=`<text x="345" y="200" text-anchor="middle" class="legend">decoder</text>`;
+  g+=grid(recon,410,60,cell)+`<text x="${410+n*cell/2}" y="50" text-anchor="middle" class="legend">RECONSTRUCTION</text>`;
+  // error bar
+  const bw=Math.min(180,err*900);
+  g+=`<text x="560" y="80" class="legend">Reconstruction error</text>`;
+  g+=`<rect x="540" y="90" width="180" height="22" rx="5" fill="#0c1320"/>`;
+  g+=`<rect x="540" y="90" width="${bw}" height="22" rx="5" fill="${fault?'#ff6b6b':'#4ade80'}"/>`;
+  g+=`<text x="540" y="135" class="legend">MSE = ${err.toFixed(3)} → ${fault?'HIGH ⚠ fault':'LOW ✓ healthy'}</text>`;
+  document.getElementById('svgFwd').innerHTML=g;
+  document.getElementById('fwdNote').innerHTML= fault
+    ? '⚠️ The decoder never learned fault harmonics, so it outputs a blurry healthy-like guess → large error → flagged.'
+    : '✓ Healthy patterns were seen in training, so the reconstruction closely matches the input → small error.';
+}
+document.getElementById('fwdHealthy').onclick=()=>drawFwd(false);
+document.getElementById('fwdFault').onclick=()=>drawFwd(true);
+
+// ───────── PANEL 4 : loss ─────────
+let lossAnim;
+function drawLoss(prog){
+  const ep=+document.getElementById('ep').value;
+  const lr=+document.getElementById('lr').value;
+  document.getElementById('epVal').textContent=ep;
+  const W=700,H=240,ox=55,oy=200,pw=600,ph=160;
+  const N=Math.floor(ep*prog);
+  const series=[];
+  for(let e=0;e<ep;e++){
+    // exponential decay; lr affects speed & noise
+    const base=0.9*Math.exp(-e*0.06*lr)+0.04;
+    const noise=lr>2?(Math.random()-0.5)*0.12*Math.exp(-e*0.03):0; // fast LR = unstable
+    series.push(Math.max(0.02,base+noise));
+  }
+  let g=`<line x1="${ox}" y1="${oy}" x2="${ox+pw}" y2="${oy}" stroke="#2c3a57"/>`;
+  g+=`<line x1="${ox}" y1="40" x2="${ox}" y2="${oy}" stroke="#2c3a57"/>`;
+  g+=`<text x="${ox+pw/2}" y="232" text-anchor="middle" class="legend">Epoch</text>`;
+  g+=`<text x="18" y="120" text-anchor="middle" class="legend" transform="rotate(-90 18 120)">MSE Loss</text>`;
+  let d='',area='';
+  for(let e=0;e<N;e++){
+    const x=ox+ (e/(ep-1))*pw, y=oy-series[e]*ph;
+    d+=(d?'L':'M')+x+' '+y+' ';
+  }
+  if(N>1){const lastx=ox+((N-1)/(ep-1))*pw;
+    g+=`<path d="${d} L ${lastx} ${oy} L ${ox} ${oy} Z" fill="#7C3AED" opacity="0.12"/>`;}
+  g+=`<path d="${d}" stroke="#a78bfa" stroke-width="2.5" fill="none"/>`;
+  if(N>0){const x=ox+((N-1)/(ep-1))*pw,y=oy-series[N-1]*ph;
+    g+=`<circle cx="${x}" cy="${y}" r="5" fill="#ff9e57"/>`;
+    g+=`<text x="${x}" y="${y-12}" text-anchor="middle" class="legend">loss ${series[N-1].toFixed(3)}</text>`;}
+  document.getElementById('svgLoss').innerHTML=g;
+  document.getElementById('lossNote').innerHTML= lr>2
+    ? '⚠️ Learning rate 3e-3 is high — note the jittery curve. It learns fast but can be unstable.'
+    : lr<1 ? '🐢 Learning rate 3e-4 is low — curve falls slowly, may need more epochs.'
+    : '✓ Default 1e-3 — smooth decay then convergence (the recommended setting).';
+}
+function train(){
+  cancelAnimationFrame(lossAnim);let p=0;
+  const step=()=>{p+=0.03;drawLoss(Math.min(p,1));if(p<1)lossAnim=requestAnimationFrame(step);};
+  step();
+}
+document.getElementById('trainBtn').onclick=train;
+document.getElementById('ep').oninput=()=>drawLoss(1);
+document.getElementById('lr').onchange=()=>drawLoss(1);
+
+// ───────── PANEL 5 : anomaly ─────────
+// fixed synthetic RE distributions
+const normRE=[],abnRE=[];
+for(let i=0;i<400;i++)normRE.push(Math.abs(0.05+0.025*gauss()));
+for(let i=0;i<200;i++)abnRE.push(Math.abs(0.16+0.05*gauss()));
+function gauss(){let s=0;for(let i=0;i<6;i++)s+=Math.random();return s-3;}
+const trMean=0.05, trStd=0.025;
+function drawAnom(){
+  const k=+document.getElementById('kSig').value/10;
+  document.getElementById('kVal').textContent=k.toFixed(1);
+  const thr=trMean+k*trStd;
+  const W=700,H=250,ox=55,oy=200,pw=600,ph=150,maxRE=0.35;
+  // histograms
+  const nb=40;const hN=new Array(nb).fill(0),hA=new Array(nb).fill(0);
+  normRE.forEach(v=>{const b=Math.min(nb-1,Math.floor(v/maxRE*nb));hN[b]++;});
+  abnRE.forEach(v=>{const b=Math.min(nb-1,Math.floor(v/maxRE*nb));hA[b]++;});
+  const mx=Math.max(...hN,...hA);
+  let g=`<line x1="${ox}" y1="${oy}" x2="${ox+pw}" y2="${oy}" stroke="#2c3a57"/>`;
+  const bw=pw/nb;
+  for(let b=0;b<nb;b++){
+    if(hN[b]){const h=hN[b]/mx*ph;g+=`<rect x="${ox+b*bw}" y="${oy-h}" width="${bw-1}" height="${h}" fill="#4ea8ff" opacity="0.65"/>`;}
+    if(hA[b]){const h=hA[b]/mx*ph;g+=`<rect x="${ox+b*bw}" y="${oy-h}" width="${bw-1}" height="${h}" fill="#ff6b6b" opacity="0.65"/>`;}
+  }
+  const tx=ox+thr/maxRE*pw;
+  g+=`<line x1="${tx}" y1="35" x2="${tx}" y2="${oy}" stroke="#ff9e57" stroke-width="2.5" stroke-dasharray="6 4"/>`;
+  g+=`<text x="${tx}" y="30" text-anchor="middle" fill="#ff9e57" font-size="12">threshold = ${thr.toFixed(3)}</text>`;
+  g+=`<text x="${ox+pw/2}" y="232" text-anchor="middle" class="legend">Reconstruction Error (MSE / patch)</text>`;
+  g+=`<rect x="${ox+pw-150}" y="45" width="12" height="12" fill="#4ea8ff" opacity="0.65"/><text x="${ox+pw-132}" y="55" class="legend">normal</text>`;
+  g+=`<rect x="${ox+pw-150}" y="63" width="12" height="12" fill="#ff6b6b" opacity="0.65"/><text x="${ox+pw-132}" y="73" class="legend">fault</text>`;
+  document.getElementById('svgAnom').innerHTML=g;
+  // confusion matrix
+  const tp=abnRE.filter(v=>v>=thr).length, fn=abnRE.length-tp;
+  const fp=normRE.filter(v=>v>=thr).length, tn=normRE.length-fp;
+  const prec=tp/(tp+fp||1), rec=tp/(tp+fn||1), f1=2*prec*rec/((prec+rec)||1);
+  document.getElementById('cmTable').innerHTML=
+    `<tr><th></th><th>Pred Normal</th><th>Pred Fault</th><th>Metric</th></tr>
+     <tr><th>True Normal</th><td style="color:#4ade80">${tn} ✓</td><td style="color:#ff6b6b">${fp} (false alarm)</td><td>Precision ${prec.toFixed(2)}</td></tr>
+     <tr><th>True Fault</th><td style="color:#ff6b6b">${fn} (missed ⚠)</td><td style="color:#4ade80">${tp} ✓</td><td>Recall ${rec.toFixed(2)} · F1 ${f1.toFixed(2)}</td></tr>`;
+}
+document.getElementById('kSig').oninput=drawAnom;
+
+// ───────── init ─────────
+drawInput();drawArch();drawRelu();drawFwd(false);drawLoss(1);drawAnom();
+</script>
+</body>
+</html>

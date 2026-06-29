@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Why the Model Choice Matters — PCA vs Dense Autoencoder</title>
+<style>
+  :root{
+    --bg:#0f1623; --card:#172033; --card2:#1d2840; --line:#2c3a57;
+    --txt:#e7edf7; --muted:#9fb0cc; --blue:#4ea8ff; --teal:#34d6c4;
+    --orange:#ff9e57; --red:#ff6b6b; --green:#4ade80; --purple:#a78bfa;
+  }
+  *{box-sizing:border-box;font-family:'Segoe UI',system-ui,sans-serif}
+  body{margin:0;background:linear-gradient(160deg,#0f1623,#101a2e);color:var(--txt);padding:28px}
+  h1{font-size:26px;margin:0 0 4px}
+  .sub{color:var(--muted);margin:0 0 22px;font-size:15px}
+  .intro{background:var(--card);border:1px solid var(--line);border-radius:14px;
+    padding:16px 20px;margin-bottom:22px;font-size:15px;line-height:1.55;color:#d7e1f1}
+  .intro b{color:var(--teal)}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+  .panel{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;
+    transition:transform .2s,box-shadow .2s,border-color .2s;cursor:pointer}
+  .panel:hover{transform:translateY(-4px)}
+  .panel.pca{border-color:#365a86}
+  .panel.pca.active{box-shadow:0 0 0 2px var(--blue),0 14px 40px rgba(78,168,255,.25);border-color:var(--blue)}
+  .panel.dae{border-color:#3a6e5f}
+  .panel.dae.active{box-shadow:0 0 0 2px var(--teal),0 14px 40px rgba(52,214,196,.25);border-color:var(--teal)}
+  .ptitle{display:flex;align-items:center;gap:10px;font-size:19px;font-weight:700;margin-bottom:4px}
+  .tag{font-size:11px;font-weight:700;padding:3px 9px;border-radius:20px;letter-spacing:.5px}
+  .tag.linear{background:#1d3a5c;color:var(--blue)}
+  .tag.nonlin{background:#1d4d44;color:var(--teal)}
+  .pdesc{color:var(--muted);font-size:13.5px;margin:4px 0 16px;min-height:38px}
+  svg{width:100%;height:200px;background:var(--card2);border-radius:12px}
+  .feats li{margin:7px 0;font-size:13.5px;line-height:1.45;list-style:none;padding-left:22px;position:relative}
+  .feats{padding:0;margin:16px 0 0}
+  .feats li::before{position:absolute;left:0;top:0}
+  .ok::before{content:"✔";color:var(--green)}
+  .no::before{content:"✘";color:var(--red)}
+  .neu::before{content:"•";color:var(--orange);font-size:18px;line-height:14px}
+  .controls{margin:24px 0 10px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+  button{background:var(--card2);color:var(--txt);border:1px solid var(--line);
+    padding:9px 16px;border-radius:9px;cursor:pointer;font-size:14px;transition:.15s}
+  button:hover{border-color:var(--blue);background:#223152}
+  button.run{background:linear-gradient(90deg,var(--blue),var(--teal));color:#06121f;font-weight:700;border:none}
+  .verdict{margin-top:22px;background:var(--card);border:1px solid var(--line);border-radius:14px;
+    padding:18px 20px;font-size:14.5px;line-height:1.6}
+  .verdict b{color:var(--orange)}
+  .cite{color:var(--muted);font-size:12.5px;margin-top:8px;font-style:italic}
+  .auc{display:inline-block;margin-left:auto;font-size:13px;color:var(--muted)}
+  .auc b{font-size:17px}
+  .legend{font-size:11.5px;fill:var(--muted)}
+  .ptlabel{font-size:11px;fill:var(--muted)}
+</style>
+</head>
+<body>
+  <h1>Why does the choice of model matter?</h1>
+  <p class="sub">Both are autoencoders — they reconstruct the input through a compressed <b style="color:var(--purple)">bottleneck</b>. What differs is the <i>kind of pattern</i> each can learn. Click a card, then press <b>Animate boundary</b>.</p>
+
+  <div class="intro">
+    An <b>autoencoder</b> learns to rebuild healthy-fan spectrograms. At test time, healthy sounds reconstruct well (low error) and faults reconstruct badly (high error → flagged). The question: can the bottleneck capture the <b>non-linear harmonic structure</b> that separates faulty from healthy audio?
+  </div>
+
+  <div class="grid">
+    <!-- PCA -->
+    <div class="panel pca active" id="pca" onclick="select('pca')">
+      <div class="ptitle">PCA <span class="tag linear">LINEAR</span>
+        <span class="auc">MIMII fan AUC&nbsp;<b style="color:var(--blue)">~0.78</b></span></div>
+      <div class="pdesc">A linear autoencoder. The bottleneck keeps only <b>directions of maximum variance</b> — a straight-line projection.</div>
+      <svg id="svgPca" viewBox="0 0 360 200"></svg>
+      <ul class="feats">
+        <li class="ok">Fast to train, fully explainable</li>
+        <li class="ok">Few parameters, no GPU needed</li>
+        <li class="no">Boundary is a straight line — cannot bend</li>
+        <li class="no">Misses non-linear harmonic fault patterns</li>
+      </ul>
+    </div>
+
+    <!-- Dense AE -->
+    <div class="panel dae" id="dae" onclick="select('dae')">
+      <div class="ptitle">Dense Autoencoder <span class="tag nonlin">NON-LINEAR</span>
+        <span class="auc">MIMII fan AUC&nbsp;<b style="color:var(--teal)">~0.88</b></span></div>
+      <div class="pdesc">Fully-connected layers with <b>ReLU</b> activations. Learns complex, <b>curved</b> boundaries in feature space.</div>
+      <svg id="svgDae" viewBox="0 0 360 200"></svg>
+      <ul class="feats">
+        <li class="ok">Models curved, non-linear decision regions</li>
+        <li class="ok">Captures harmonic / sideband fault structure</li>
+        <li class="ok">Higher AUC on MIMII fan data</li>
+        <li class="neu">Slower, less directly interpretable</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="controls">
+    <button class="run" onclick="animate()">▶ Animate boundary</button>
+    <button onclick="reshuffle()">⟳ Reshuffle data</button>
+    <span style="color:var(--muted);font-size:13px">Blue dots = healthy &nbsp;·&nbsp; orange dots = fault</span>
+  </div>
+
+  <div class="verdict">
+    <b>Verdict:</b> The fault vs healthy split in spectrogram feature space is <b>curved</b>, not a straight line. PCA's linear projection slices it badly; the Dense AE wraps its boundary around the healthy cluster, so faults stand out as high reconstruction error.
+    <div class="cite">Architecture used in the MIMII baseline — Koizumi et al., DCASE 2019 — and consistently higher AUC on MIMII fan data.</div>
+  </div>
+
+<script>
+const W=360,H=200,cx=150,cy=100;
+let healthy=[],fault=[];
+function gen(){
+  healthy=[];fault=[];
+  // healthy: a curved/banana cluster (non-linear structure)
+  for(let i=0;i<55;i++){
+    const t=Math.random()*Math.PI;
+    const r=42+(Math.random()-.5)*16;
+    healthy.push({x:cx+Math.cos(t)*r,y:cy+Math.sin(t)*r-15+(Math.random()-.5)*10});
+  }
+  // fault: outside/around the arc
+  for(let i=0;i<32;i++){
+    const t=Math.random()*Math.PI;
+    const r=78+(Math.random())*30;
+    fault.push({x:cx+Math.cos(t)*r,y:cy+Math.sin(t)*r-15+(Math.random()-.5)*14});
+  }
+}
+function dots(){
+  return healthy.map(p=>`<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.2" fill="#4ea8ff" opacity=".9"/>`).join('')
+    + fault.map(p=>`<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="3.2" fill="#ff9e57" opacity=".95"/>`).join('');
+}
+function drawPca(prog=1){
+  // straight-line boundary that fails to separate the curved clusters
+  const ang=-0.5, len=200;
+  const x1=cx-Math.cos(ang)*len, y1=cy-Math.sin(ang)*len-5;
+  const x2=cx+Math.cos(ang)*len, y2=cy+Math.sin(ang)*len-5;
+  const xm=x1+(x2-x1)*prog, ym=y1+(y2-y1)*prog;
+  document.getElementById('svgPca').innerHTML=
+    `<line x1="${x1}" y1="${y1}" x2="${xm}" y2="${ym}" stroke="#4ea8ff" stroke-width="3" stroke-dasharray="6 5"/>`
+    +dots()
+    +`<text x="12" y="190" class="legend">straight-line projection · misclassifies the curve</text>`;
+}
+function drawDae(prog=1){
+  // curved boundary hugging the healthy arc
+  const segs=40,pts=[];
+  for(let i=0;i<=segs*prog;i++){
+    const t=(i/segs)*Math.PI;
+    const r=60;
+    pts.push([cx+Math.cos(t)*r, cy+Math.sin(t)*r-15]);
+  }
+  const path=pts.map((p,i)=>(i?'L':'M')+p[0].toFixed(1)+' '+p[1].toFixed(1)).join(' ');
+  document.getElementById('svgDae').innerHTML=
+    `<path d="${path}" fill="none" stroke="#34d6c4" stroke-width="3" stroke-dasharray="6 5"/>`
+    +dots()
+    +`<text x="12" y="190" class="legend">curved ReLU boundary · wraps the healthy cluster</text>`;
+}
+let active='pca';
+function select(id){
+  active=id;
+  document.getElementById('pca').classList.toggle('active',id==='pca');
+  document.getElementById('dae').classList.toggle('active',id==='dae');
+}
+function render(){drawPca();drawDae();}
+function reshuffle(){gen();render();}
+function animate(){
+  const target=active;
+  let p=0;
+  const draw=target==='pca'?drawPca:drawDae;
+  const tick=()=>{p+=0.04;draw(Math.min(p,1));if(p<1)requestAnimationFrame(tick);};
+  draw(0);tick();
+}
+gen();render();
+</script>
+</body>
+</html>
