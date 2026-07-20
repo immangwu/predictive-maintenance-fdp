@@ -58,30 +58,61 @@ The app auto-detects <code>normal/</code> and <code>abnormal/</code> subfolders.
 </div>""")
 
 DEFAULT_PATH = r"C:\Users\Admin\Desktop\FDP\-6_dB_fan\fan\id_00"
-root_path = st.text_input("Dataset root folder path", value=DEFAULT_PATH)
+default_exists = Path(DEFAULT_PATH).exists()
 
-# scan folders
-normal_dir   = Path(root_path) / "normal"
-abnormal_dir = Path(root_path) / "abnormal"
+source = st.radio(
+    "Dataset source",
+    ["Local folder path", "Upload .wav files"],
+    index=0 if default_exists else 1,
+    horizontal=True,
+    help="Local folder path only works when this app runs on a machine that has "
+         "the dataset on disk (e.g. your own computer). A deployed/cloud instance "
+         "has no access to your local files — use Upload instead.",
+)
 
-n_ok = normal_dir.exists()
-a_ok = abnormal_dir.exists()
+normal_files, abnormal_files = [], []
+
+if source == "Local folder path":
+    root_path = st.text_input("Dataset root folder path", value=DEFAULT_PATH)
+
+    # scan folders
+    normal_dir   = Path(root_path) / "normal"
+    abnormal_dir = Path(root_path) / "abnormal"
+
+    n_ok = normal_dir.exists()
+    a_ok = abnormal_dir.exists()
+
+    c1, c2 = st.columns(2)
+    c1.metric("Normal folder", "✅ Found" if n_ok else "❌ Not found")
+    c2.metric("Abnormal folder", "✅ Found" if a_ok else "❌ Not found")
+
+    if not (n_ok and a_ok):
+        st.error("Could not find both `normal/` and `abnormal/` subfolders. Check the path.")
+        st.stop()
+
+    normal_files   = sorted(normal_dir.glob("*.wav"))
+    abnormal_files = sorted(abnormal_dir.glob("*.wav"))
+else:
+    st.html("""<div class="explain-box">
+    Upload the <code>.wav</code> files for each class separately — the uploader you
+    drop a file into <em>is</em> the label, same idea as the folder name in the local case.
+    </div>""")
+    c1, c2 = st.columns(2)
+    normal_files = c1.file_uploader(
+        "Normal .wav files", type="wav", accept_multiple_files=True, key="upload_normal"
+    ) or []
+    abnormal_files = c2.file_uploader(
+        "Abnormal .wav files", type="wav", accept_multiple_files=True, key="upload_abnormal"
+    ) or []
+
+    if not (normal_files and abnormal_files):
+        st.warning("Upload at least one file for each class to continue.")
+        st.stop()
 
 c1, c2, c3 = st.columns(3)
-c1.metric("Normal folder", "✅ Found" if n_ok else "❌ Not found")
-c2.metric("Abnormal folder", "✅ Found" if a_ok else "❌ Not found")
-
-if not (n_ok and a_ok):
-    st.error("Could not find both `normal/` and `abnormal/` subfolders. Check the path.")
-    st.stop()
-
-normal_files   = sorted(normal_dir.glob("*.wav"))
-abnormal_files = sorted(abnormal_dir.glob("*.wav"))
+c1.metric("Normal files", len(normal_files))
+c2.metric("Abnormal files", len(abnormal_files))
 c3.metric("Total .wav files", len(normal_files) + len(abnormal_files))
-
-col1, col2 = st.columns(2)
-col1.metric("Normal files", len(normal_files))
-col2.metric("Abnormal files", len(abnormal_files))
 
 st.markdown("---")
 
@@ -214,9 +245,12 @@ def run_bulk(files_n_train, files_n_test, files_abn,
              sr, n_fft, hop, n_mels, patch_sz, overlap, norm_m):
     """Process files, return (X_train, X_test, y_test, file_scores_test, sample_specs)."""
 
-    def proc(path):
+    def proc(fileobj):
+        # fileobj is either a pathlib.Path (local folder mode) or a
+        # Streamlit UploadedFile (upload mode) — both are accepted
+        # directly by librosa.load, so no str()/path coercion needed.
         patches, S_db, S_norm, y_a, sr_out = process_file(
-            str(path), sr=sr, n_fft=n_fft, hop=hop, n_mels=n_mels,
+            fileobj, sr=sr, n_fft=n_fft, hop=hop, n_mels=n_mels,
             patch_size=patch_sz, overlap=overlap, norm=norm_m
         )
         return patches, S_db
