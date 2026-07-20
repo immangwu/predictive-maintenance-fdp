@@ -1,0 +1,21 @@
+# Deny everything by default, then explicitly allow only the app files.
+# This is intentional: this folder also holds a 14GB extracted dataset,
+# a 10GB dataset zip, and unrelated personal files that must never be
+# committed here.
+*
+
+!.gitignore
+!README.md
+!requirements.txt
+!app_preprocess.py
+!preprocess_utils.py
+!pages/
+!pages/*.py
+!Dense_Autoencoder_MIMII_fan.pkl
+!1909.09347v1.pdf
+!2506.20090v1.pdf
+!Predictive_Maintenance_A_Comprehensive_Analysis_and_Future_Outlook_INCOFT_published.pdf
+!The_Digital_Twin_Control_Room.pdf
+!autoencoder_explainer.html
+!dense_autoencoder_explainer.html
+!rul_analysis_explainer.html
